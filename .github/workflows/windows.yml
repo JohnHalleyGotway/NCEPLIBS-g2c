@@ -3,6 +3,7 @@ on:
   push:
     branches:
     - develop
+    - ci_windows_ucrt64_test
   pull_request:
     branches:
     - develop
