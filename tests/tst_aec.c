@@ -18,11 +18,18 @@
 #define CCSDS_FLAGS 13
 
 /* AEC_DATA_3BYTE | AEC_DATA_PREPROCESS | AEC_DATA_MSB, the flags
- * ecCodes writes by default, and the same without AEC_DATA_3BYTE. */
+ * ecCodes writes by default, and the same without AEC_DATA_3BYTE.
+ * The _LSB versions also drop AEC_DATA_MSB. */
 #define CCSDS_FLAGS_3BYTE 14
 #define CCSDS_FLAGS_4BYTE 12
+#define CCSDS_FLAGS_3BYTE_LSB 10
+#define CCSDS_FLAGS_4BYTE_LSB 8
 
-/* Number of values in the 17 to 24 bit test. */
+/* The AEC_DATA_3BYTE and AEC_DATA_MSB bits of the CCSDS flags. */
+#define CCSDS_FLAG_3BYTE 2
+#define CCSDS_FLAG_MSB 4
+
+/* Number of values in the 16 to 24 bit test. */
 #define NDPTS_24BIT 64
 
 int
@@ -201,24 +208,29 @@ main()
                 return G2C_ERROR;
     }
     printf("ok!\n");
-    printf("Testing aecunpack()/g2c_aecunpackd() with 17 and 24 bit data...");
+    printf("Testing aecunpack()/g2c_aecunpackd() with 16, 17 and 24 bit data...");
     {
         /* libaec stores 17 to 24 bit samples in 4 bytes, or in 3
          * bytes when AEC_DATA_3BYTE is set. ecCodes sets that flag
          * by default, so GRIB2 messages it writes with more than 16
          * bits per value rely on the decoder honoring it. See
-         * https://github.com/NOAA-EMC/NCEPLIBS-g2c/issues/617. */
-        int flags_list[2] = {CCSDS_FLAGS_3BYTE, CCSDS_FLAGS_4BYTE};
-        int nbits_list[2] = {17, 24};
+         * https://github.com/NOAA-EMC/NCEPLIBS-g2c/issues/617.
+         * AEC_DATA_MSB sets only the byte order of the samples, not the
+         * compressed stream, so data encoded without it must decode to
+         * the same values. */
+        int flags_list[4] = {CCSDS_FLAGS_3BYTE, CCSDS_FLAGS_4BYTE,
+                             CCSDS_FLAGS_3BYTE_LSB, CCSDS_FLAGS_4BYTE_LSB};
+        int nbits_list[3] = {16, 17, 24};
         int f, n;
 
-        for (f = 0; f < 2; f++)
+        for (f = 0; f < 4; f++)
         {
-            for (n = 0; n < 2; n++)
+            for (n = 0; n < 3; n++)
             {
                 int flags = flags_list[f];
                 int nbits = nbits_list[n];
-                int nbytes = (flags == CCSDS_FLAGS_3BYTE) ? 3 : 4;
+                int msb = flags & CCSDS_FLAG_MSB;
+                int nbytes;
                 g2int maxval = (1L << nbits) - 1;
                 unsigned char data[NDPTS_24BIT * 4];
                 unsigned char aecbuf[NDPTS_24BIT * 4 + 64];
@@ -230,14 +242,23 @@ main()
                 int idrstmpl4[8];
                 int i, b, ret;
 
+                /* libaec stores up to 16 bit samples in 2 bytes, and
+                 * 17 to 24 bit samples in 3 or 4. */
+                if (nbits <= 16)
+                    nbytes = 2;
+                else if (flags & CCSDS_FLAG_3BYTE)
+                    nbytes = 3;
+                else
+                    nbytes = 4;
+
                 /* Make values that use all nbits, and store each one
-                 * big-endian in nbytes, as libaec expects with
-                 * AEC_DATA_MSB. */
+                 * in nbytes, most significant byte first with
+                 * AEC_DATA_MSB and least significant first without. */
                 for (i = 0; i < NDPTS_24BIT; i++)
                 {
                     ival[i] = (i == NDPTS_24BIT - 1) ? maxval : ((g2int)i * 262147) & maxval;
                     for (b = 0; b < nbytes; b++)
-                        data[nbytes * i + b] = (ival[i] >> (8 * (nbytes - 1 - b))) & 0xff;
+                        data[nbytes * i + b] = (ival[i] >> (8 * (msb ? nbytes - 1 - b : b))) & 0xff;
                 }
 
                 /* AEC encode the samples. */

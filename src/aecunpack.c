@@ -91,8 +91,10 @@ aecunpack_int(unsigned char *cpack, g2int len, g2int *idrstmpl, g2int ndpts,
             return G2C_ENOMEM;
         }
 
-        /* Decode the AEC stream. */
-        ret = dec_aec(cpack, len, nbits, ccsds_flags, ccsds_block_size, ccsds_rsi, ctemp, ctemplen);
+        /* Decode the AEC stream. AEC_DATA_MSB sets only the byte order
+         * of the decoded samples, not the compressed stream, so always
+         * request most significant byte first, which gbits expects. */
+        ret = dec_aec(cpack, len, nbits, ccsds_flags | AEC_DATA_MSB, ccsds_block_size, ccsds_rsi, ctemp, ctemplen);
         if (ret < 0)
             return ret;
 
